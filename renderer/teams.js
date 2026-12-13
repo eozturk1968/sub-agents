@@ -11,7 +11,8 @@ function teamLayout() {
     allowLeaderRun: !!S.allowLeaderRun,
     nodes: S.nodes.map((n) => ({
       key: n.key, modelId: n.modelId, name: n.name, x: Math.round(n.x), y: Math.round(n.y), parent: n.parent == null ? null : n.parent
-    }))
+    })),
+    drawings: sanitizeDrawings(S.drawings)
   };
 }
 // Unsaved changes: the agents and wiring differ from the last saved team file.
@@ -19,13 +20,13 @@ function teamLayout() {
 function layoutKeyOf(t) {
   return JSON.stringify({ leader: t.leader, nodes: (t.nodes || []).map((n) => ({
     key: n.key, modelId: n.modelId, name: n.name, x: Math.round(n.x), y: Math.round(n.y), parent: n.parent == null ? null : n.parent
-  })) });
+  })), drawings: t.drawings || [] });
 }
 function savedKeyOf(t) {
   if (!t.teamSaved) return '';
-  try { const o = JSON.parse(t.teamSaved); return JSON.stringify({ leader: o.leader, nodes: o.nodes }); } catch (e) { return ''; }
+  try { const o = JSON.parse(t.teamSaved); return JSON.stringify({ leader: o.leader, nodes: o.nodes, drawings: o.drawings || [] }); } catch (e) { return ''; }
 }
-const teamDirtyOf = (t) => (t.nodes || []).length > 0 && layoutKeyOf(t) !== savedKeyOf(t);
+const teamDirtyOf = (t) => ((t.nodes || []).length > 0 || (t.drawings || []).length > 0) && layoutKeyOf(t) !== savedKeyOf(t);
 const layoutKey = () => layoutKeyOf(S);
 const teamDirty = () => teamDirtyOf(S);
 
@@ -45,7 +46,7 @@ function notice(text, kind) {
 }
 
 async function saveTeam() {
-  if (!S.nodes.length) { notice('Add some agents to the canvas before saving a team.', 'bad'); return false; }
+  if (!S.nodes.length && !(S.drawings || []).length) { notice('Add some agents or drawings to the canvas before saving a team.', 'bad'); return false; }
   const tab = currentTab();
   const suggested = S.teamName || (tab && !/^Team \d+$/.test(tab.title) ? tab.title : 'my-team');
   const r = await api.saveTeam(S.cwd, Object.assign(teamLayout(), { view: view() }), suggested);
@@ -101,6 +102,7 @@ async function loadTeam(team) {
   const leader = Number(team.leader);
   S.leader = S.nodes.some((n) => n.key === leader) ? leader : (S.nodes[0] ? S.nodes[0].key : null);
   S.nextKey = Math.max(0, ...S.nodes.map((n) => n.key)) + 1;
+  S.drawings = sanitizeDrawings(team.drawings);
   fixTree();
   S.teamName = team.name || 'team';
   S.teamSaved = layoutKey();

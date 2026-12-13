@@ -207,7 +207,7 @@ function renderNodes() {
       (lc ? '<span class="meta ' + (lc.ok ? 'ok' : 'bad') + '">Last task from ' + esc(lc.from) + ': ' + lc.time + (lc.ok ? ', finished' : ', failed') + '</span>' : '') +
       '</div></div>' + reports + shared + '</div>';
   }).join('');
-  $('#empty').hidden = S.nodes.length > 0;
+  $('#empty').hidden = S.nodes.length > 0 || (Array.isArray(S.drawings) && S.drawings.length > 0);
   renderTabs();
   renderWires();
   renderToolbar();
@@ -610,6 +610,7 @@ function bind() {
   bindFiles();
   bindTeams();
   bindTabs();
+  bindDraw();
   // A file dropped outside a drop area would replace the app with that file. Block it.
   document.addEventListener('dragover', (e) => { if (hasDragFiles(e)) e.preventDefault(); });
   document.addEventListener('drop', (e) => { if (hasDragFiles(e)) e.preventDefault(); });

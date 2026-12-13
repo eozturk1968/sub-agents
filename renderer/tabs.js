@@ -7,7 +7,7 @@
 // unique across all tabs, so agents in background tabs keep running and keep their chats.
 // Loaded before renderer.js; everything here runs after renderer.js has set up.
 
-const TAB_FIELDS = ['nodes', 'leader', 'nextKey', 'cwd', 'view', 'teamName', 'teamSaved'];
+const TAB_FIELDS = ['nodes', 'leader', 'nextKey', 'cwd', 'view', 'teamName', 'teamSaved', 'drawings'];
 let TABS = [];        // [{ id, title, nodes, leader, ... , dock: { open, bubbles } }]
 let ACTIVE = null;    // id of the tab shown on the canvas
 let tabSeq = 1;
@@ -17,7 +17,7 @@ const newTabId = () => 't' + Date.now().toString(36) + (tabSeq++);
 
 function blankTab(title, cwd) {
   return { id: newTabId(), title, nodes: [], leader: null, nextKey: 1, cwd: cwd || null, view: { x: 0, y: 0, z: 1 },
-    teamName: null, teamSaved: null, dock: { open: [], bubbles: [] } };
+    teamName: null, teamSaved: null, drawings: [], dock: { open: [], bubbles: [] } };
 }
 
 function nextTeamTitle() {
@@ -82,6 +82,7 @@ function loadSavedState(saved) {
   TABS.forEach((t) => {
     if (!t.id) t.id = newTabId();
     if (!Array.isArray(t.nodes)) t.nodes = [];
+    t.drawings = sanitizeDrawings(t.drawings);
     if (!t.nextKey) t.nextKey = Math.max(0, ...t.nodes.map((n) => n.key)) + 1;
   });
   ACTIVE = TABS.some((t) => t.id === saved.active) ? saved.active : TABS[0].id;
@@ -92,6 +93,7 @@ function putTabInS(t) {
   TAB_FIELDS.forEach((f) => { S[f] = t[f]; });
   if (!Array.isArray(S.nodes)) S.nodes = [];
   if (!S.nextKey) S.nextKey = 1;
+  if (!Array.isArray(S.drawings)) S.drawings = [];
   ui.open = (t.dock && t.dock.open) ? t.dock.open.slice() : [];
   ui.bubbles = (t.dock && t.dock.bubbles) ? t.dock.bubbles.slice() : [];
 }
@@ -131,7 +133,7 @@ function newTab(title) {
   return t;
 }
 
-const isBlankTab = (t) => t && !(t.id === ACTIVE ? S.nodes : t.nodes).length && !t.teamName;
+const isBlankTab = (t) => t && !(t.id === ACTIVE ? S.nodes : t.nodes).length && !((t.id === ACTIVE ? S.drawings : t.drawings) || []).length && !t.teamName;
 
 // A reply or task for an agent in a background tab: queue its chat as a bubble in that tab.
 function notifyOtherTab(name) {

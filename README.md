@@ -156,6 +156,17 @@ You can open them in the Files tab and copy anything back into a new agent's rol
 - A **Claude** model that leads a team is only allowed to run the sub-agent command (on Windows: through Git Bash or PowerShell). Nothing else is auto-approved. To allow more (for example `Bash(python3:*)`, `Read`, `WebSearch`), click the gear button and add them under **Extra permissions for Claude leaders**, one per line.
 - A **Codex, Antigravity or Gemini** model that leads a team needs **Let leader run sub-agents** turned on. That runs Codex with `--sandbox danger-full-access`, Antigravity with `--dangerously-skip-permissions` and Gemini CLI with `--yolo`, so **they can run any command without asking**. Only turn it on with a project folder you're OK with them changing.
 
+### Drawing on the canvas
+
+The toolbar on the left edge of the canvas lets you draw notes around your team, like in a diagram app. Drawings are just for you: agents never see them.
+
+- **Tools:** Select (V), Rectangle (R), Rounded box, Ellipse (O), Diamond (D), Line (L), Arrow (A), Text (T), Sticky note (N) and Pen (P). Drag on the canvas to draw; a single click makes a default size. Hold Shift for squares and circles, or to snap lines to 45°. After a shape you're back on Select; the pen stays on until you press Escape.
+- **Text:** with Text, click where it should go and type. Double-click a text, a sticky note or inside a shape to edit its text (double-click empty space to start a new text). Escape or a click elsewhere finishes.
+- **Select:** click a drawing to select it, Shift-click to add more, or Shift+drag on empty space to select everything in a box. Drag to move, drag the handles to resize, Delete or Backspace to remove. Plain drag on empty space still moves the canvas.
+- **Style:** pick a color, line width and dashed lines in the toolbar. New drawings use the last style, and the small bar above a selection changes its color (sticky notes have their own 5 colors) or deletes it.
+- **Undo:** Cmd+Z, and Shift+Cmd+Z (or Ctrl+Y on Windows) to redo, or the arrow buttons. Each tab keeps its last 100 steps while the app is open.
+- Drawings sit behind the agent cards, pan and zoom with the canvas, and stay sharp at any zoom. Each tab has its own drawings; they're saved automatically and included in team files (older team files without drawings still open). **Clear canvas** removes agents only; to remove every drawing, use **⋯ → Clear drawings** at the bottom of the toolbar.
+
 ### Terminal
 
 Click **Terminal** in the toolbar to open a terminal under the canvas. It's your normal shell (zsh or bash on a Mac, PowerShell on Windows), started in the current tab's project folder, so you can run `claude`, `codex`, `agy` or `subagent NAME "TASK"` without leaving the app. Press **+** for more tabs, drag the top edge to make it taller, and close a tab to end its shell. The panel's size is remembered, but shells don't survive a restart.

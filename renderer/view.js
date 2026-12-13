@@ -77,8 +77,10 @@ function fitAll() {
   const cv = $('#canvas');
   const W = cv.clientWidth;
   const H = cv.clientHeight;
-  if (!S.nodes.length || !W || !H) { S.view = { x: 0, y: 0, z: 1 }; applyView(); saveViewSoon(); return; }
+  const db = typeof drawingsBounds === 'function' ? drawingsBounds() : null;
+  if ((!S.nodes.length && !db) || !W || !H) { S.view = { x: 0, y: 0, z: 1 }; applyView(); saveViewSoon(); return; }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  if (db) { minX = db.x; minY = db.y; maxX = db.x + db.w; maxY = db.y + db.h; }
   S.nodes.forEach((n) => {
     const el = document.querySelector('.node[data-key="' + n.key + '"]');
     const w = el ? el.offsetWidth : 280;
