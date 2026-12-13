@@ -178,6 +178,19 @@ The app runs Hermes with `hermes -z "PROMPT"` (its scripted one-shot) in the pro
 
 **Approvals:** in a background run nobody can answer Hermes's approval questions, so Hermes blocks commands it thinks are dangerous and tries another way. Running the sub-agent command is normally fine. To let Hermes agents run anything without asking, turn on **Hermes: skip command approvals (--yolo)** in Settings (it sets `HERMES_YOLO_MODE=1`). Careful: that includes deleting files. Hermes's own hardline blocklist still applies.
 
+#### Talk to your team from the Hermes desktop app
+
+You can also chat in Hermes's own app and let it hand work to your Sub-Agents team. Keep the Sub-Agents app open, then install the included Hermes skill (one command at a time):
+
+```
+mkdir -p ~/.hermes/skills/productivity/sub-agents-team
+```
+```
+cp skills/hermes/sub-agents-team/SKILL.md ~/.hermes/skills/productivity/sub-agents-team/
+```
+
+Run the second command from the `sub-agents` folder. Then tell Hermes things like "ask my team who's available" or "ask claude-sonnet-5.5 to review main.py". It uses `subagent --list` to see your agents and `subagent AGENT_NAME "TASK"` to send them work. Any program can use those two commands while the app is open.
+
 ### Drawing on the canvas
 
 The toolbar on the left edge of the canvas lets you draw notes around your team, like in a diagram app. Drawings are just for you: agents never see them.
