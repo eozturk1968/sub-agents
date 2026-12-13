@@ -3,7 +3,7 @@
 A desktop app for building teams of AI models. Drag models onto a canvas: the first one becomes the group leader, and the others become its sub-agents. Sub-agents can have their own sub-agents too, so a team can be several levels deep.
 
 
-![Drawing on the canvas: a group box, a sticky note, arrows, a diamond and a hand-drawn circle around a team](docs/drawing-tools.png)
+![Drawing on the canvas: a group box, a sticky note, arrows, a diamond and a hand-drawn circle around a team](docs/drawing-tools-2x.png)
 
 Each model runs in its own company's tool:
 
