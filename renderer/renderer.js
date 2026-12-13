@@ -24,6 +24,14 @@ const HARNESS = {
     install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', tool: 'Bash(agy:*)', short: 'agy -p',
     note: 'Antigravity CLI uses your Google sign-in.'
   },
+  hermes: {
+    name: 'Hermes Agent', provider: 'nous', providerName: 'Nous Research', allowSub: true, keyAllowed: false,
+    subLabel: 'Use my Hermes setup',
+    subDesc: 'Uses the provider and model you set up in Hermes Agent on this computer. Not set up yet? Open a terminal and run: hermes setup',
+    keyName: 'API key', ph: '', letter: 'H', bg: '#E7E3FD', fg: '#5B3FD6',
+    install: 'curl -fsSL https://hermesagent.com/install.sh | bash', tool: 'Bash(hermes:*)', short: 'hermes -z',
+    note: 'Hermes Agent uses its own setup. Run hermes setup in a terminal to pick a provider and model.'
+  },
   gemini: {
     name: 'Gemini CLI', provider: 'google', providerName: 'Google', allowSub: true, subLabel: 'Use my Gemini CLI login',
     subDesc: 'Uses the Google account you are logged into in Gemini CLI on this computer. For your own use only.',
@@ -55,6 +63,7 @@ if (IS_WIN) {
   // Windows install commands (run in PowerShell).
   HARNESS.claude.install = 'irm https://claude.ai/install.ps1 | iex';
   HARNESS.antigravity.install = 'irm https://antigravity.google/cli/install.ps1 | iex';
+  HARNESS.hermes.install = 'iex (irm https://hermesagent.com/install.ps1)';
 }
 HARNESS.claude.subDesc = HARNESS.claude.subDesc.replace('this Mac', 'this computer');
 
@@ -189,6 +198,11 @@ function renderNodes() {
         options.map((o) => '<option value="' + o.key + '"' + (o.key === n.parent ? ' selected' : '') + '>' + esc(o.name) + (o.key === S.leader ? ' (leader)' : '') + '</option>').join('') +
         '</select></label>';
     }
+    // Hermes Agent can run any model its setup knows; "default" uses the Hermes default.
+    const hermesModel = m.harness === 'hermes'
+      ? '<label class="reports"><span>Model</span><input class="mono hmodel" data-hmodel="' + n.key + '" value="' + esc(n.model || 'default') +
+        '" placeholder="default" spellcheck="false" autocomplete="off" title="Any model your Hermes setup can use, e.g. anthropic/claude-sonnet-4.6. Leave as default to use your Hermes default."></label>'
+      : '';
     const lc = lastCall[n.name];
     return '<div class="node' + (lead ? ' leader' : '') + '" data-key="' + n.key + '" style="left:' + n.x + 'px;top:' + n.y + 'px">' +
       '<div class="node-top"><span class="badge' + (lead ? ' lead' : '') + '">' + role + '</span>' +
@@ -205,7 +219,7 @@ function renderNodes() {
       '<span class="meta mono">' + esc(m.id) + '</span>' +
       '<span class="meta">' + h.name + ' · ' + (ready ? methodLabel(n.modelId) : 'Not connected') + '</span>' +
       (lc ? '<span class="meta ' + (lc.ok ? 'ok' : 'bad') + '">Last task from ' + esc(lc.from) + ': ' + lc.time + (lc.ok ? ', finished' : ', failed') + '</span>' : '') +
-      '</div></div>' + reports + shared + '</div>';
+      '</div></div>' + hermesModel + reports + shared + '</div>';
   }).join('');
   $('#empty').hidden = S.nodes.length > 0 || (Array.isArray(S.drawings) && S.drawings.length > 0);
   renderTabs();
@@ -319,7 +333,7 @@ function renderModal() {
   }
   if (ui.modalError) body += '<p class="error">' + esc(ui.modalError) + '</p>';
 
-  const viaCli = m.harness === 'claude' || m.harness === 'gemini' || m.harness === 'antigravity';
+  const viaCli = m.harness === 'claude' || m.harness === 'gemini' || m.harness === 'antigravity' || m.harness === 'hermes';
   const label = ui.busyLogin ? (viaCli ? 'Checking your ' + h.name + ' login…' : 'Waiting for sign-in…') : (sub ? (viaCli ? 'Connect' : h.subLabel) : 'Save and connect');
   el.innerHTML = '<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">' +
     '<div class="row top">' + avatar(h, 40) + '<div class="col grow gap4"><h2 id="dlg-title">Connect ' + h.providerName + '</h2>' +
@@ -443,13 +457,14 @@ async function send(id) {
   const r = await api.send({
     runId,
     harness: m.harness,
-    model: m.model,
+    model: (m.harness === 'hermes' && node.model) || m.model,
     prompt,
     cwd,
     providers,
     images: imagePaths,
     leaderTools: canRun && m.harness === 'claude' ? [...LEADER_BASE, ...(S.claudeLeaderTools || [])] : null,
-    fullAccess: !!(canRun && m.harness !== 'claude')
+    fullAccess: !!(canRun && m.harness !== 'claude'),
+    hermesYolo: !!S.hermesYolo
   });
 
   if (ui.runs[id] === runId) delete ui.runs[id];
@@ -460,6 +475,10 @@ async function send(id) {
   if (r.ok) {
     reply.text = r.text || reply.text || '(no output)';
     addMemoryNote(id, await api.remember(cwd, id, reply.text));
+    // Background Hermes runs block commands that need approval. Say how to allow them.
+    if (m.harness === 'hermes' && !S.hermesYolo && /\b(approval|approve|dangerous command|blocked|denied)\b/i.test(reply.text)) {
+      list.push({ role: 'note', text: 'Hermes blocks commands that need approval when it runs in the background. To let Hermes agents run them, turn on "Hermes: skip command approvals" in Settings (careful: it allows any command).' });
+    }
   } else {
     if (!reply.text) list.pop();
     list.push({ role: 'error', text: r.error || 'Something went wrong.' });
@@ -742,6 +761,16 @@ function bind() {
     if (f && ui.renaming != null) commitRename(Number(f.dataset.renameForm), f.querySelector('input').value);
   });
   nodesEl.addEventListener('change', (e) => {
+    const hm = e.target.closest('input[data-hmodel]');
+    if (hm) {
+      const n = nodeByKey(Number(hm.dataset.hmodel));
+      if (!n) return;
+      const v = hm.value.trim();
+      if (!v || v === 'default') delete n.model; else n.model = v.slice(0, 120);
+      save();
+      renderNodes();
+      return;
+    }
     const sel = e.target.closest('select[data-parent]');
     if (!sel) return;
     const n = nodeByKey(Number(sel.dataset.parent));

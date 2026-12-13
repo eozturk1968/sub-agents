@@ -182,9 +182,11 @@ function startBridge() {
       send('sub:start', { callId, agent: name, task, from: team.parent ? (team.parent.name || team.parent.modelId) : 'leader' });
       const r = await harness.run(
         {
-          runId: callId, harness: m.harness, model: m.model, prompt, cwd,
+          // Hermes cards can name their own model (node.model); everything else uses models.json.
+          runId: callId, harness: m.harness, model: (m.harness === 'hermes' && node.model) || m.model, prompt, cwd,
           leaderTools: canRun && m.harness === 'claude' ? claudeLeaderTools(state) : null,
-          fullAccess: canRun && m.harness !== 'claude'
+          fullAccess: canRun && m.harness !== 'claude',
+          hermesYolo: !!state.hermesYolo
         },
         keys,
         (t) => { res.write(t); send('sub:chunk', { callId, agent: name, text: t }); }

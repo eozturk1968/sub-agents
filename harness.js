@@ -1,4 +1,4 @@
-// Runs each model's own CLI (Claude Code, Codex, Gemini CLI) as a child process.
+// Runs each model's own CLI (Claude Code, Codex, Antigravity CLI, Hermes Agent) as a child process.
 const spawn = require('cross-spawn');
 const fs = require('fs');
 const os = require('os');
@@ -50,6 +50,28 @@ const HARNESSES = {
       if (opts.fullAccess) a.push('--dangerously-skip-permissions');
       a.push('-p', prompt);
       return a;
+    }
+  },
+  // Hermes Agent (Nous Research). Model-agnostic: it uses whatever provider and model
+  // the user set up with `hermes setup` (Nous Portal, OpenRouter, OpenAI, ...), stored in
+  // ~/.hermes. `hermes -z PROMPT` is its scripted one-shot: final answer on stdout only.
+  // The model is passed with HERMES_INFERENCE_MODEL (the -z equivalent of -m), and
+  // approvals are skipped only when the user turns on --yolo (HERMES_YOLO_MODE=1).
+  hermes: {
+    name: 'Hermes Agent',
+    bin: 'hermes',
+    install: process.platform === 'win32' ? 'iex (irm https://hermesagent.com/install.ps1)   (in PowerShell)' : 'curl -fsSL https://hermesagent.com/install.sh | bash',
+    keyEnv: [],
+    provider: 'nous',
+    loginArgs: ['-z', 'Reply with just: OK'],
+    env(model, opts) {
+      const e = {};
+      if (model && model !== 'default') e.HERMES_INFERENCE_MODEL = model;
+      if (opts.hermesYolo) e.HERMES_YOLO_MODE = '1';
+      return e;
+    },
+    args(model, prompt) {
+      return ['-z', prompt];
     }
   },
   gemini: {
@@ -136,7 +158,7 @@ function run(opts, keys, onChunk) {
 
     let child;
     try {
-      child = spawnTool(h, args, { cwd: opts.cwd || os.homedir(), env: buildEnv(keys) });
+      child = spawnTool(h, args, { cwd: opts.cwd || os.homedir(), env: { ...buildEnv(keys), ...(h.env ? h.env(opts.model, opts) : {}) } });
     } catch (e) {
       return finish({ ok: false, error: e.message });
     }
@@ -160,6 +182,8 @@ function run(opts, keys, onChunk) {
       if (outFile) { try { text = fs.readFileSync(outFile, 'utf8').trim() || text; } catch (e) { /* keep stdout */ } }
       if (signal) return finish({ ok: false, error: 'Stopped.' });
       if (code === 0) return finish({ ok: true, text });
+      // hermes -z: exit 1 means it finished but wrote no text.
+      if (opts.harness === 'hermes' && code === 1 && !err.trim()) return finish({ ok: true, text: text || '(no output)' });
       finish({ ok: false, error: (err.trim() || text || h.name + ' exited with code ' + code).slice(-2000) });
     });
   });
@@ -177,14 +201,15 @@ const TERM = process.platform === 'win32' ? 'PowerShell' : 'Terminal';
 const LOGIN_HELP = {
   claude: "Claude Code isn't logged in. Open " + TERM + ", run: claude  then log in with your Claude account, quit it, and click the button again.",
   gemini: "Gemini CLI isn't logged in. Open " + TERM + ", run: gemini  then choose Login with Google, finish in your browser, quit it, and click the button again.",
-  antigravity: "Antigravity CLI isn't signed in. Open " + TERM + ", run: agy  then sign in with your Google account, trust the folder if it asks, quit it with /quit, and click the button again."
+  antigravity: "Antigravity CLI isn't signed in. Open " + TERM + ", run: agy  then sign in with your Google account, trust the folder if it asks, quit it with /quit, and click the button again.",
+  hermes: "Hermes Agent isn't set up yet. Open " + TERM + ", run: hermes setup  then pick a provider and model (for example Nous Portal with: hermes setup --portal), and click the button again."
 };
 function checkCliLogin(harness) {
   const h = HARNESSES[harness];
   return new Promise((resolve) => {
     let out = '';
     let child;
-    try { child = spawnTool(h, ['-p', 'Reply with just: OK'], { env: buildEnv({}) }); } catch (e) { return resolve({ ok: false, error: e.message }); }
+    try { child = spawnTool(h, h.loginArgs || ['-p', 'Reply with just: OK'], { env: buildEnv({}) }); } catch (e) { return resolve({ ok: false, error: e.message }); }
     child.stdin.end();
     const timer = setTimeout(() => child.kill(), 120000);
     child.stdout.on('data', (d) => { out += d; });
@@ -199,7 +224,7 @@ function checkCliLogin(harness) {
 }
 
 function login(harness, onUrl) {
-  if (harness === 'claude' || harness === 'gemini' || harness === 'antigravity') return checkCliLogin(harness);
+  if (harness === 'claude' || harness === 'gemini' || harness === 'antigravity' || harness === 'hermes') return checkCliLogin(harness);
   if (harness !== 'codex') return Promise.resolve({ ok: false, error: 'Subscription sign-in is not available for this model.' });
   return new Promise((resolve) => {
     let log = '';

@@ -12,6 +12,7 @@ Each model runs in its own company's tool:
 | Claude | Claude Code (`claude`) | Your Claude Code login, or an API key |
 | OpenAI | Codex (`codex`) | Sign in with ChatGPT, or an API key |
 | Gemini | Antigravity CLI (`agy`) | Your Google sign-in in Antigravity CLI |
+| Any model Hermes supports | Hermes Agent (`hermes`) | Whatever you set up with `hermes setup` (Nous Portal, OpenRouter, OpenAI, ...) |
 
 ## Setup (macOS)
 
@@ -165,6 +166,18 @@ You can open them in the Files tab and copy anything back into a new agent's rol
 - A **Claude** model that leads a team is only allowed to run the sub-agent command (on Windows: through Git Bash or PowerShell). Nothing else is auto-approved. To allow more (for example `Bash(python3:*)`, `Read`, `WebSearch`), click the gear button and add them under **Extra permissions for Claude leaders**, one per line.
 - A **Codex, Antigravity or Gemini** model that leads a team needs **Let leader run sub-agents** turned on. That runs Codex with `--sandbox danger-full-access`, Antigravity with `--dangerously-skip-permissions` and Gemini CLI with `--yolo`, so **they can run any command without asking**. Only turn it on with a project folder you're OK with them changing.
 
+### Hermes Agent
+
+[Hermes Agent](https://hermesagent.com/docs) from Nous Research can be a leader or a sub-agent, like the other tools.
+
+1. Install it. macOS/Linux: `curl -fsSL https://hermesagent.com/install.sh | bash`. Windows (PowerShell): `iex (irm https://hermesagent.com/install.ps1)`.
+2. Open a new terminal and run `hermes setup` (or `hermes setup --portal` for a Nous Portal login) to pick a provider and model.
+3. In the app, drag **nous/hermes-agent** onto the canvas and click **Use my Hermes setup**. The app checks it by running a tiny `hermes -z` prompt.
+
+The app runs Hermes with `hermes -z "PROMPT"` (its scripted one-shot) in the project folder. Each Hermes card has a **Model** box: leave it as `default` to use your Hermes default, or type any model your setup can use (for example `anthropic/claude-sonnet-4.6`). The app passes it as `HERMES_INFERENCE_MODEL`.
+
+**Approvals:** in a background run nobody can answer Hermes's approval questions, so Hermes blocks commands it thinks are dangerous and tries another way. Running the sub-agent command is normally fine. To let Hermes agents run anything without asking, turn on **Hermes: skip command approvals (--yolo)** in Settings (it sets `HERMES_YOLO_MODE=1`). Careful: that includes deleting files. Hermes's own hardline blocklist still applies.
+
 ### Drawing on the canvas
 
 The toolbar on the left edge of the canvas lets you draw notes around your team, like in a diagram app. Drawings are just for you: agents never see them.
@@ -187,7 +200,7 @@ Each agent card also has a terminal button. It opens a read-only **live view** o
 Click the gear button, then **Edit model list**. Save the file, then click **Reload**. (In the Mac app this edits a copy in the app's user data folder; when running with `npm start` it edits `models.json` in this folder.) Each entry has:
 
 - `id`: the name shown in the app
-- `harness`: `claude`, `codex`, `antigravity` or `gemini`
+- `harness`: `claude`, `codex`, `antigravity`, `hermes` or `gemini`
 - `model`: the model name that tool expects
 
 To see which names a tool accepts, run it and use its model command (for example, `/model` in Codex). For Antigravity, run `agy models` to list model names. An empty `model` uses Antigravity's default.
