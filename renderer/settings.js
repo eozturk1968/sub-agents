@@ -4,7 +4,7 @@
 // Loaded before renderer.js; everything here runs after renderer.js has set up.
 
 function openSettings() {
-  ui.settings = { text: (S.claudeLeaderTools || []).join('\n'), hermesYolo: !!S.hermesYolo, msg: '' };
+  ui.settings = { text: (S.claudeLeaderTools || []).join('\n'), hermesYolo: !!S.hermesYolo, hermesNamed: S.hermesNamedSessions !== false, msg: '' };
   renderModal();
 }
 
@@ -25,6 +25,10 @@ function renderSettings() {
     '<p class="muted small">In a background run nobody can answer Hermes\'s approval questions, so by default Hermes blocks commands it thinks are dangerous and finds another way.</p>' +
     '<p class="note danger-text">Turning this on lets Hermes agents run any command without asking, including deleting files. Use only in folders you can afford to lose.</p></div>' +
 
+    '<div class="field"><label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="hermes-named"' + (st.hermesNamed ? ' checked' : '') + '>' +
+    '<strong>Hermes leaders keep a named session in the Hermes app</strong></label>' +
+    '<p class="muted small">A Hermes agent that leads a team keeps one session named after the team (for example "Spring27ECE"). It shows in the Hermes desktop app with the team brief, so you can keep chatting there.</p></div>' +
+
     '<div class="field"><strong>Model list</strong>' +
     '<p class="muted small">Add or rename models in the list file. After saving it, click Reload.</p>' +
     '<div class="row"><button type="button" class="btn" data-s="edit-models">Edit model list</button>' +
@@ -38,6 +42,7 @@ function renderSettings() {
   t.value = st.text;
   t.addEventListener('input', (e) => { st.text = e.target.value; });
   $('#hermes-yolo').addEventListener('change', (e) => { st.hermesYolo = e.target.checked; });
+  $('#hermes-named').addEventListener('change', (e) => { st.hermesNamed = e.target.checked; });
 }
 
 async function reloadModels() {
@@ -58,7 +63,9 @@ function bindSettings() {
     else if (act === 'save') {
       S.claudeLeaderTools = ui.settings.text.split('\n').map((x) => x.trim()).filter(Boolean);
       S.hermesYolo = !!ui.settings.hermesYolo;
+      S.hermesNamedSessions = !!ui.settings.hermesNamed;
       save();
+      renderNodes();
       ui.settings = null;
       renderModal();
     } else if (act === 'edit-models') {

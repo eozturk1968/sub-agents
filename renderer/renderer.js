@@ -219,7 +219,7 @@ function renderNodes() {
       '<span class="meta mono">' + esc(m.id) + '</span>' +
       '<span class="meta">' + h.name + ' · ' + (ready ? methodLabel(n.modelId) : 'Not connected') + '</span>' +
       (lc ? '<span class="meta ' + (lc.ok ? 'ok' : 'bad') + '">Last task from ' + esc(lc.from) + ': ' + lc.time + (lc.ok ? ', finished' : ', failed') + '</span>' : '') +
-      '</div></div>' + hermesModel + reports + shared + '</div>';
+      '</div></div>' + hermesModel + hermesCardHtml(n, m, leaderInfo(n.name), esc) + reports + shared + '</div>';
   }).join('');
   $('#empty').hidden = S.nodes.length > 0 || (Array.isArray(S.drawings) && S.drawings.length > 0);
   renderTabs();
@@ -421,24 +421,31 @@ async function send(id) {
   if (!m || !node) return;
   const list = chats[id];
   const history = list.filter((x) => x.role === 'user' || x.role === 'assistant' || x.role === 'task').slice(-10);
-  const { subs, canRun } = leaderInfo(id);
+  const info = leaderInfo(id);
+  const { subs, canRun } = info;
   const cwd = S.cwd; // the tab can change while this runs
+  const tab = currentTab();
 
-  let prompt = (await api.rolePrompt(cwd, id)) + '\n\n';
-  if (canRun) prompt += leaderBrief(subs) + '\n\n';
-  if (history.length) {
-    prompt += 'Conversation so far:\n' + history.map((x) => (x.role === 'user' ? 'User: ' : x.role === 'task' ? 'Agent you report to: ' : 'Assistant: ') + x.text +
-      (x.files && x.files.length ? ' [attached: ' + x.files.map((f) => f.rel || f.path).join(', ') + ']' : '')).join('\n') + '\n\n';
-  }
+  const rolePrompt = await api.rolePrompt(cwd, id);
+  const brief = canRun ? leaderBrief(subs) : '';
+  const historyText = history.length
+    ? 'Conversation so far:\n' + history.map((x) => (x.role === 'user' ? 'User: ' : x.role === 'task' ? 'Agent you report to: ' : 'Assistant: ') + x.text +
+      (x.files && x.files.length ? ' [attached: ' + x.files.map((f) => f.rel || f.path).join(', ') + ']' : '')).join('\n')
+    : '';
   // Attached files were copied into the project folder, so every tool can open them.
   const imagePaths = pending.filter((f) => f.image).map((f) => f.path);
-  if (pending.length) {
-    prompt += (cwd ? 'Attached files (in the project folder):\n' : 'Attached files:\n') +
+  const attachText = pending.length
+    ? (cwd ? 'Attached files (in the project folder):\n' : 'Attached files:\n') +
       pending.map((f) => '- ' + (f.rel || f.path)).join('\n') +
       '\nOpen and read ' + (pending.length === 1 ? 'it' : 'them') + ' before answering. If you hand a task about ' +
-      (pending.length === 1 ? 'this file' : 'these files') + ' to a sub-agent, include the path' + (pending.length === 1 ? '' : 's') + ' in the task.\n\n';
-  }
-  prompt += 'User: ' + text;
+      (pending.length === 1 ? 'this file' : 'these files') + ' to a sub-agent, include the path' + (pending.length === 1 ? '' : 's') + ' in the task.'
+    : '';
+  // A Hermes leader keeps one named session in Hermes (see hermes.js); everyone else gets the full prompt each time.
+  const hermesSess = usesHermesSession(m, info);
+  const parts = { rolePrompt, brief, history: historyText, attachments: attachText, text };
+  let hs = hermesSess ? await hermesSessionPrompt(tab, id, parts) : null;
+  const prompt = hs ? hs.prompt
+    : [rolePrompt.trim(), brief, historyText, attachText, 'User: ' + text].filter(Boolean).join('\n\n');
 
   // Only pass the key for this model if it uses one. Sub-agent keys are handled by the app when the leader calls them.
   const providers = S.methods[node.modelId] === 'key' ? [hOf(node.modelId).provider] : [];
@@ -454,7 +461,7 @@ async function send(id) {
   renderChat(id);
   renderNodes();
 
-  const r = await api.send({
+  const sendOpts = {
     runId,
     harness: m.harness,
     model: (m.harness === 'hermes' && node.model) || m.model,
@@ -464,8 +471,23 @@ async function send(id) {
     images: imagePaths,
     leaderTools: canRun && m.harness === 'claude' ? [...LEADER_BASE, ...(S.claudeLeaderTools || [])] : null,
     fullAccess: !!(canRun && m.harness !== 'claude'),
-    hermesYolo: !!S.hermesYolo
-  });
+    hermesYolo: !!S.hermesYolo,
+    hermesSession: hs ? hs.session : null
+  };
+  let r = await api.send(sendOpts);
+  let hermesNote = null;
+  // The Hermes session was deleted in Hermes: start a new one with the full team brief.
+  if (hs && !r.ok && r.resumeFailed && ui.runs[id] === runId) {
+    hermesForget(tab, id);
+    hs = await hermesSessionPrompt(tab, id, parts);
+    reply.text = '';
+    r = await api.send({ ...sendOpts, prompt: hs.prompt, hermesSession: hs.session });
+    hermesNote = 'The earlier Hermes session for this team was not found (deleted in Hermes?), so a new one was started.';
+  }
+  if (hs && r.ok) {
+    const n2 = await hermesAfterRun(tab, id, r, hs);
+    hermesNote = [hermesNote, n2].filter(Boolean).join(' ') || null;
+  }
 
   if (ui.runs[id] === runId) delete ui.runs[id];
   delete reply.live;
@@ -475,6 +497,7 @@ async function send(id) {
   if (r.ok) {
     reply.text = r.text || reply.text || '(no output)';
     addMemoryNote(id, await api.remember(cwd, id, reply.text));
+    if (hermesNote) list.push({ role: 'note', text: hermesNote });
     // Background Hermes runs block commands that need approval. Say how to allow them.
     if (m.harness === 'hermes' && !S.hermesYolo && /\b(approval|approve|dangerous command|blocked|denied)\b/i.test(reply.text)) {
       list.push({ role: 'note', text: 'Hermes blocks commands that need approval when it runs in the background. To let Hermes agents run them, turn on "Hermes: skip command approvals" in Settings (careful: it allows any command).' });
@@ -606,6 +629,7 @@ async function renameAgent(n, next) {
   const win = winEl(old);
   if (win) { win.dataset.id = next; win.setAttribute('aria-label', 'Chat with ' + next); }
   n.name = next;
+  hermesRenameAgent(old, next);
   await api.renameRole(S.cwd, old, next);
   save();
   renderNodes();
@@ -711,6 +735,7 @@ function bind() {
     if (!n) return;
     if (b.dataset.act === 'role') { openRoleEditor(n.name); return; }
     if (b.dataset.act === 'term') { openLiveTab(n.name); return; }
+    if (b.dataset.act === 'hopen' || b.dataset.act === 'hcopy') { hermesCardAction(b.dataset.act, n, b); return; }
     if (b.dataset.act === 'chat') {
       if (isReady(n.modelId)) openChat(n.name);
       else openModal(n.modelId, { noAdd: true, agent: n.name });
@@ -855,6 +880,7 @@ async function archiveAgents(nodes) {
     closeChat(name);
     delete chats[name]; delete lastCall[name]; delete ui.drafts[name]; delete ui.attach[name];
     liveForget(name);
+    hermesForget(currentTab(), name); // its Hermes session stays in Hermes, but a re-added agent starts fresh
     if (ui.renaming === name) ui.renaming = null;
     let r;
     try { r = await api.archiveAgent(S.cwd, name, md); } catch (e) { r = { ok: false, files: [], error: e.message }; }

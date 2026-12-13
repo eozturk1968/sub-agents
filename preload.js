@@ -54,5 +54,9 @@ contextBridge.exposeInMainWorld('api', {
   ptyKill: (id) => ipcRenderer.send('pty:kill', id),
   onPtyData: (cb) => ipcRenderer.on('pty:data', (_e, d) => cb(d)),
   onPtyExit: (cb) => ipcRenderer.on('pty:exit', (_e, d) => cb(d)),
-  onLoginUrl: (cb) => ipcRenderer.on('login:url', (_e, u) => cb(u))
+  onLoginUrl: (cb) => ipcRenderer.on('login:url', (_e, u) => cb(u)),
+  hermesRename: (id, title, cwd) => ipcRenderer.invoke('hermes:rename', id, title, cwd),
+  hermesAppInfo: () => ipcRenderer.invoke('hermes:appInfo'),
+  hermesOpenApp: () => ipcRenderer.invoke('hermes:openApp'),
+  teamListing: (title, cwd, nodes, leaderKey) => ipcRenderer.invoke('team:listing', title, cwd, nodes, leaderKey)
 });

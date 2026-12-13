@@ -178,6 +178,19 @@ The app runs Hermes with `hermes -z "PROMPT"` (its scripted one-shot) in the pro
 
 **Approvals:** in a background run nobody can answer Hermes's approval questions, so Hermes blocks commands it thinks are dangerous and tries another way. Running the sub-agent command is normally fine. To let Hermes agents run anything without asking, turn on **Hermes: skip command approvals (--yolo)** in Settings (it sets `HERMES_YOLO_MODE=1`). Careful: that includes deleting files. Hermes's own hardline blocklist still applies.
 
+#### Hermes leaders keep a named session
+
+When a Hermes agent leads a team (it's the tab's leader, or it has sub-agents), the app keeps **one Hermes session per team**, named after the tab or team file, for example **Spring27ECE**:
+
+- The first message starts it with `hermes chat -q … --oneshot --source cli --format stream-json` and names it with `hermes sessions rename`. It includes the team: who's on it, their models, who reports to whom, their roles, and how to call them.
+- Later messages continue the same session with `--resume`. If the team changes, Hermes gets a short "Team update" first.
+- The session shows up in the **Hermes desktop app**'s session list (the `cli` source isn't hidden like one-shot runs), so you can open it there and keep chatting with your team.
+- Renaming the tab, or saving the team under a new name, renames the Hermes session. Hermes titles must be unique, so a second team with the same name gets "Name (2)".
+- If you delete the session in Hermes, the next message starts a new one and says so in the chat.
+- The leader card shows the session name with a **Copy** button, and **Open in Hermes** if the Hermes desktop app is in your Applications folder (Mac).
+- Hermes agents that are only sub-agents keep using `hermes -z`.
+- Turn it off in Settings: **Hermes leaders keep a named session in the Hermes app**.
+
 #### Talk to your team from the Hermes desktop app
 
 You can also chat in Hermes's own app and let it hand work to your Sub-Agents team. Keep the Sub-Agents app open, then install the included Hermes skill (one command at a time):

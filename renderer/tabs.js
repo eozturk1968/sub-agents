@@ -7,7 +7,7 @@
 // unique across all tabs, so agents in background tabs keep running and keep their chats.
 // Loaded before renderer.js; everything here runs after renderer.js has set up.
 
-const TAB_FIELDS = ['nodes', 'leader', 'nextKey', 'cwd', 'view', 'teamName', 'teamSaved', 'drawings'];
+const TAB_FIELDS = ['nodes', 'leader', 'nextKey', 'cwd', 'view', 'teamName', 'teamSaved', 'drawings', 'hermesSess'];
 let TABS = [];        // [{ id, title, nodes, leader, ... , dock: { open, bubbles } }]
 let ACTIVE = null;    // id of the tab shown on the canvas
 let tabSeq = 1;
@@ -17,7 +17,7 @@ const newTabId = () => 't' + Date.now().toString(36) + (tabSeq++);
 
 function blankTab(title, cwd) {
   return { id: newTabId(), title, nodes: [], leader: null, nextKey: 1, cwd: cwd || null, view: { x: 0, y: 0, z: 1 },
-    teamName: null, teamSaved: null, drawings: [], dock: { open: [], bubbles: [] } };
+    teamName: null, teamSaved: null, drawings: [], hermesSess: {}, dock: { open: [], bubbles: [] } };
 }
 
 function nextTeamTitle() {
@@ -230,9 +230,11 @@ function commitTabRename(id, value) {
   const t = TABS.find((x) => x.id === id);
   renamingTab = null;
   const v = String(value || '').trim().slice(0, 60);
+  const changed = !!(t && v && v !== t.title);
   if (t && v) t.title = v;
   api.saveState(serializeState());
   renderTabs();
+  if (changed) hermesRetitle(t);
 }
 
 function bindTabs() {

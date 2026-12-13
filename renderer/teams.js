@@ -54,8 +54,10 @@ async function saveTeam() {
   if (!r.ok) { notice('Could not save the team: ' + r.error, 'bad'); return false; }
   S.teamName = r.name;
   S.teamSaved = layoutKey();
+  const retitled = !!(tab && tab.title !== r.name);
   if (tab) tab.title = r.name;
   save();
+  if (retitled) hermesRetitle(tab);
   renderToolbar();
   const inProject = S.cwd && r.path.startsWith(S.cwd);
   notice('Saved team "' + r.name + '".' + (inProject ? '' : ' It\'s outside the project folder, so it won\'t show in the Files tab.'), 'ok');

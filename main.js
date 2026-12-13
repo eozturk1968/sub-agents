@@ -420,6 +420,49 @@ ipcMain.handle('chat:send', (_e, opts) => {
   return harness.run(opts, keys, (text) => win && win.webContents.send('chat:chunk', { runId: opts.runId, text }));
 });
 ipcMain.handle('bridge:script', () => SUBAGENT_CMD);
+
+// ---------- Hermes leader sessions ----------
+ipcMain.handle('hermes:rename', (_e, id, title, cwd) => harness.hermesRename(id, title, cwd));
+
+// The Hermes desktop app, if installed (macOS only for now): any .app in /Applications or
+// ~/Applications whose name contains "hermes".
+function findHermesApp() {
+  if (process.platform !== 'darwin') return null;
+  for (const dir of ['/Applications', path.join(require('os').homedir(), 'Applications')]) {
+    try {
+      const hit = fs.readdirSync(dir).find((n) => /hermes/i.test(n) && /\.app$/i.test(n));
+      if (hit) return path.join(dir, hit);
+    } catch (e) { /* no such folder */ }
+  }
+  return null;
+}
+ipcMain.handle('hermes:appInfo', () => { const p = findHermesApp(); return { available: !!p, name: p ? path.basename(p, '.app') : null }; });
+ipcMain.handle('hermes:openApp', async () => {
+  const p = findHermesApp();
+  if (!p) return { ok: false, error: 'The Hermes desktop app was not found in Applications.' };
+  const err = await shell.openPath(p);
+  return err ? { ok: false, error: err } : { ok: true };
+});
+
+// A plain-text listing of one tab's team (names, models, who reports to whom, roles),
+// written into a Hermes leader's session so it knows its team.
+ipcMain.handle('team:listing', (_e, title, cwd, nodes, leaderKey) => {
+  const list = readJson(modelsFile(), []);
+  nodes = Array.isArray(nodes) ? nodes : [];
+  const byKey = (k) => nodes.find((n) => n.key === k);
+  const nm = (n) => (n ? n.name || n.modelId : null);
+  const lines = ['Team "' + title + '": ' + nodes.length + ' agent' + (nodes.length === 1 ? '' : 's') +
+    (byKey(leaderKey) ? ', leader ' + nm(byKey(leaderKey)) : '') + (cwd ? ', project folder ' + cwd : '')];
+  for (const n of nodes) {
+    const m = list.find((x) => x.id === n.modelId);
+    let role = '';
+    try { const r = roles.readRole(cwd || null, nm(n)); if (r.exists) role = r.text.replace(/\s+/g, ' ').trim().slice(0, 200); } catch (e) { /* none */ }
+    lines.push('- ' + nm(n) + ' (' + n.modelId + (m ? ', ' + m.harness : '') + ')' +
+      (n.key === leaderKey ? ' [leader]' : byKey(n.parent) ? ' reports to ' + nm(byKey(n.parent)) : '') +
+      (role ? '\n    role: ' + role : ''));
+  }
+  return lines.join('\n');
+});
 ipcMain.handle('leader:base', () => platform.leaderBaseTools(process.platform, SCRIPT));
 ipcMain.handle('app:platform', () => process.platform);
 // ---------- Team files ----------

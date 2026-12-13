@@ -556,3 +556,7 @@ p { margin: 0; }
 .danger-text { color: #B42318; }
 .reports .hmodel { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid #D1D5DB; background: #FFFFFF; font-size: 12px; }
 .node > .reports + .reports { margin-top: 6px; }
+
+/* Hermes leader session line on the card */
+.hsess { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, #e7eaee); }
+.hsess .meta { flex: 1 1 auto; min-width: 0; }

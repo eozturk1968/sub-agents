@@ -70,7 +70,9 @@ const HARNESSES = {
       if (opts.hermesYolo) e.HERMES_YOLO_MODE = '1';
       return e;
     },
-    args(model, prompt) {
+    args(model, prompt, opts) {
+      // A team leader keeps one named, visible Hermes session (see hermesSessionArgs).
+      if (opts && opts.hermesSession) return hermesSessionArgs(model, prompt, opts);
       return ['-z', prompt];
     }
   },
@@ -90,6 +92,45 @@ const HARNESSES = {
     }
   }
 };
+
+// Hermes leader sessions: `hermes chat -q` with an explicit `--source cli`, so the session
+// shows in the Hermes desktop app's list (one-shot runs default to the hidden `oneshot` source),
+// and `--format stream-json`, which reports the session id. Later messages resume that session.
+function hermesSessionArgs(model, prompt, opts) {
+  const a = ['chat'];
+  if (opts.hermesSession.id) a.push('--resume', opts.hermesSession.id);
+  a.push('-q', prompt, '--oneshot', '--source', 'cli', '--format', 'stream-json');
+  if (model && model !== 'default') a.push('-m', model);
+  if (opts.hermesYolo) a.push('--yolo');
+  for (const img of opts.images || []) a.push('--image', img);
+  return a;
+}
+
+// Reads `--format stream-json` output: one JSON event per line. Text deltas are streamed,
+// the session id comes from the `system` init event or the final `result` event.
+function hermesStream(onChunk) {
+  let buf = '';
+  const st = { sessionId: null, result: null, text: '', other: '' };
+  const line = (raw) => {
+    const l = raw.trim();
+    if (!l) return;
+    let ev;
+    try { ev = JSON.parse(l); } catch (e) { st.other += raw + '\n'; return; }
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.session_id) st.sessionId = ev.session_id;
+    if (ev.type === 'text' && typeof ev.text === 'string') { st.text += ev.text; onChunk(ev.text); }
+    else if (ev.type === 'tool_use' && ev.name) onChunk('\n[' + ev.name + ']\n');
+    else if (ev.type === 'result') st.result = ev;
+  };
+  return {
+    st,
+    feed(t) { buf += t; let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } },
+    end() { if (buf) line(buf); buf = ''; }
+  };
+}
+
+// The resumed session is gone (deleted in Hermes), so a new one must be started.
+const HERMES_NO_SESSION = /(no|unknown|not found|could not find|couldn't find|no such)[^\n]{0,40}session|session[^\n]{0,40}(not found|does not exist|doesn't exist|unknown)/i;
 
 const running = new Map();
 
@@ -165,10 +206,12 @@ function run(opts, keys, onChunk) {
     running.set(opts.runId, child);
     child.stdin.end();
 
+    const hs = opts.harness === 'hermes' && opts.hermesSession ? hermesStream(onChunk) : null;
     child.stdout.on('data', (d) => {
       const t = h.needsTty ? cleanTty(d.toString()) : d.toString();
       out += t;
-      if (opts.harness !== 'codex') onChunk(t);
+      if (hs) hs.feed(t);
+      else if (opts.harness !== 'codex') onChunk(t);
     });
     child.stderr.on('data', (d) => { err += d.toString(); });
     child.on('error', (e) => {
@@ -178,6 +221,7 @@ function run(opts, keys, onChunk) {
       });
     });
     child.on('close', (code, signal) => {
+      if (hs) return finish(hermesSessionResult(hs, code, signal, err, opts));
       let text = out.trim();
       if (outFile) { try { text = fs.readFileSync(outFile, 'utf8').trim() || text; } catch (e) { /* keep stdout */ } }
       if (signal) return finish({ ok: false, error: 'Stopped.' });
@@ -187,6 +231,48 @@ function run(opts, keys, onChunk) {
       finish({ ok: false, error: (err.trim() || text || h.name + ' exited with code ' + code).slice(-2000) });
     });
   });
+}
+
+function hermesSessionResult(hs, code, signal, err, opts) {
+  hs.end();
+  const st = hs.st;
+  const res = st.result || {};
+  const sessionId = st.sessionId || res.session_id || (err.match(/session_id:\s*(\S+)/) || [])[1] || null;
+  const text = String(res.text != null && res.text !== '' ? res.text : st.text).trim();
+  if (signal) return { ok: false, error: 'Stopped.', hermesSessionId: sessionId };
+  const exit = typeof res.exit_code === 'number' ? res.exit_code : code;
+  // Like `hermes -z`: 0 = finished, 1 = finished without text.
+  if (exit === 0 || (exit === 1 && !res.error && !err.trim())) return { ok: true, text: text || '(no output)', hermesSessionId: sessionId };
+  const error = String(res.error || err.trim() || st.other.trim() || text || 'Hermes Agent exited with code ' + exit).slice(-2000);
+  return { ok: false, error, hermesSessionId: sessionId, resumeFailed: !!(opts.hermesSession.id && HERMES_NO_SESSION.test(error + '\n' + err)) };
+}
+
+// `hermes sessions rename <id> <title>`. Titles must be unique in Hermes, so if the title is
+// taken, try "Title (2)", "Title (3)", ... Resolves { ok, title } or { ok: false, error }.
+function runHermes(args, cwd) {
+  return new Promise((resolve) => {
+    let out = ''; let err = '';
+    let child;
+    try { child = spawn('hermes', args, { cwd: cwd || os.homedir(), env: process.env }); } catch (e) { return resolve({ code: -1, out, err: e.message }); }
+    child.stdin.end();
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => resolve({ code: -1, out, err: e.message }));
+    child.on('close', (code) => resolve({ code, out, err }));
+  });
+}
+async function hermesRename(id, title, cwd) {
+  const base = String(title || '').trim().slice(0, 90);
+  if (!id || !base) return { ok: false, error: 'Missing session id or title.' };
+  let last = '';
+  for (let n = 1; n <= 9; n++) {
+    const t = n === 1 ? base : base + ' (' + n + ')';
+    const r = await runHermes(['sessions', 'rename', id, t], cwd);
+    if (r.code === 0) return { ok: true, title: t };
+    last = (r.err || r.out || '').trim();
+    if (!/(already|in use|exists|taken|unique|duplicate)/i.test(last)) break;
+  }
+  return { ok: false, error: last || 'Could not rename the Hermes session.' };
 }
 
 function stop(runId) {
@@ -246,4 +332,5 @@ function login(harness, onUrl) {
   });
 }
 
-module.exports = { HARNESSES, check, run, stop, login };
+module.exports = {
+  hermesRename, hermesSessionArgs, HARNESSES, check, run, stop, login };
