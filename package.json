@@ -1,6 +1,6 @@
 {
   "name": "sub-agents",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "license": "UNLICENSED",
   "author": "Erdinc Ozturk",
@@ -61,7 +61,10 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "dmg": {
       "title": "Sub-Agents"

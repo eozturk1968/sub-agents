@@ -56,6 +56,14 @@ The app isn't signed by Apple, so the first time macOS will block it. To open it
 - right-click **Sub-Agents** in Applications, choose **Open**, then **Open** again, or
 - try to open it once, then go to **System Settings > Privacy & Security** and click **Open Anyway**.
 
+If macOS says **"Sub-Agents" is damaged and can't be opened**, the app isn't really damaged: macOS says this about downloaded apps that aren't signed by Apple. Open Terminal and run:
+
+```
+xattr -cr /Applications/Sub-Agents.app
+```
+
+Then open the app again.
+
 To give the app to other people without that warning, it has to be signed with an Apple Developer ID and notarized by Apple (needs a paid Apple Developer account).
 
 The app finds `claude`, `codex` and `agy` through your shell's `PATH`, so tools installed with Homebrew or npm work when it's opened from Finder too. The sub-agent command is written to `~/.sub-agents/bin/subagent` each time the app starts.

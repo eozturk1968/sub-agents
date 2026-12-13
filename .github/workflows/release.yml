@@ -46,10 +46,9 @@ jobs:
       - name: Add both Mac terminal binaries
         if: runner.os == 'macOS'
         run: npm install --no-save --force @lydell/node-pty-darwin-x64@1.2.0-beta.18 @lydell/node-pty-darwin-arm64@1.2.0-beta.18
-      # Unsigned build: no Apple or Windows signing certificate yet.
+      # No Apple or Windows certificate yet. The Mac app gets an ad-hoc signature
+      # (identity "-" in package.json): without any signature, Apple Silicon Macs call it "damaged".
       - run: npm run ${{ matrix.script }} -- --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       # Fail the release if an installer is missing its terminal binary.
       - name: Check terminal binaries are packaged
         shell: bash
@@ -64,6 +63,16 @@ jobs:
             ls dist/win-unpacked/resources/app.asar.unpacked/node_modules/@lydell/node-pty-win32-x64/prebuilds/win32-x64/conpty.node
             ls dist/win-unpacked/resources/app.asar.unpacked/node_modules/@lydell/node-pty-win32-x64/prebuilds/win32-x64/conpty/OpenConsole.exe
           fi
+      # Fail the release if a Mac app's signature is missing or broken.
+      - name: Check Mac apps are signed
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -e
+          for app in dist/mac-arm64/*.app dist/mac/*.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv "$app" 2>&1 | grep -E "Signature=adhoc|Authority="
+          done
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
@@ -71,12 +80,13 @@ jobs:
           name: Sub-Agents ${{ env.TAG }}
           files: ${{ matrix.files }}
           body: |
-            **Mac (Apple Silicon M1–M4):** download `the `.dmg` ending in `arm64``
+            **Mac (Apple Silicon M1–M4):** download the `.dmg` ending in `arm64`
             **Mac (Intel):** download the `.dmg` without `arm64`
-            **Windows:** download `Sub-Agents Setup ….exe`
+            **Windows:** download `Sub-Agents.Setup….exe`
 
-            These builds are unsigned. On first launch:
-            - Mac: right-click the app, choose Open, then Open again (or System Settings > Privacy & Security > Open Anyway).
+            These builds are not signed with an Apple or Windows certificate yet. On first launch:
+            - Mac: drag Sub-Agents into Applications, right-click it, choose Open, then Open again (or System Settings > Privacy & Security > Open Anyway).
+              If macOS says the app "is damaged", open Terminal and run: `xattr -cr /Applications/Sub-Agents.app`, then open it again.
             - Windows: if SmartScreen appears, click More info, then Run anyway.
 
             You also need at least one AI tool installed and signed in (Claude Code, Codex or Antigravity). See the README.
