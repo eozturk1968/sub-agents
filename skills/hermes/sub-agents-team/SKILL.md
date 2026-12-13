@@ -1,7 +1,7 @@
 ---
 name: sub-agents-team
 description: Hand tasks to the user's AI team in the Sub-Agents desktop app (Claude, Codex, Gemini and other agents on a canvas). Use when the user says "ask my team", "ask my agents", "use Sub-Agents", or names one of their agents.
-version: 1.0.0
+version: 1.1.0
 author: Erdinc Ozturk
 metadata:
   hermes:
@@ -20,13 +20,18 @@ The Sub-Agents app must be open for this to work.
 ~/.sub-agents/bin/subagent --list
 ```
 
-This prints one agent name per line, for every tab open in the app.
+This prints every team (one per tab open in the app) with its agents. For each agent you get its name, model and tool, who it reports to (`[leader]` for the team leader), whether it's signed in, and the start of its role:
 
-If it prints a usage message instead (an older app version), run this; the error message ends with the list of agents:
-
-```bash
-~/.sub-agents/bin/subagent __list__ "list"
 ```
+Team "Spring27ECE": 3 agents, leader claude-opus-5.5, folder /Users/me/school
+  - claude-opus-5.5  (anthropic/claude-opus-5.5, claude)  [leader]
+  - gpt-6.2-sol  (openai/gpt-6.2-sol, codex)  reports to claude-opus-5.5
+      role: You are the ECE 315 tutor...
+```
+
+Add `--json` for the same data as JSON. Team names in the app don't have to match exactly what the user says ("spring 27 ece" means the team "Spring27ECE").
+
+If `--list` prints only bare names with no teams, the user's app is an older version: the list is still right, it just doesn't show teams.
 
 ## 2. Give an agent a task
 
@@ -41,7 +46,8 @@ If it prints a usage message instead (an older app version), run this; the error
 
 ## How to work with the team
 
-- **Pick by name and model.** Names show the model, for example `claude-opus-5.5-2`, `gpt-6.2-sol`, `gemini-3.8-flash-high`. Use Claude or Codex agents for code and writing, Gemini agents for research and quick summaries, unless the user says otherwise.
+- **Asking a whole team:** when the user says "ask my Spring27ECE team…", send the task to that team's **leader**. The leader splits the work among its own sub-agents and returns one answer.
+- **Pick by name, model and role.** Names show the model, for example `claude-opus-5.5-2`, `gpt-6.2-sol`, `gemini-3.8-flash-high`. Use Claude or Codex agents for code and writing, Gemini agents for research and quick summaries, unless the user says otherwise.
 - **Write complete tasks.** Each agent starts fresh for every task and sees only what you send, plus its own role and memory. Include the goal, the files to look at, and the format you want back.
 - **Split big jobs.** Send separate, clear tasks to different agents, then combine their answers for the user.
 - **Group leaders delegate further.** An agent that leads its own sub-agents may hand parts of your task to them. That's expected.

@@ -127,6 +127,37 @@ function teamFor(state, tab, list, agentName) {
   };
 }
 
+// Every open tab with its agents: for `subagent --list` (and tools like Hermes) to see the teams.
+function teamDirectory(state, list) {
+  const methods = state.methods || {};
+  return {
+    tabs: tabsOf(state).map((tab, i) => {
+      const nodes = tab.nodes || [];
+      const nameOf = (n) => (n ? n.name || n.modelId : null);
+      const byKey = (k) => nodes.find((n) => n.key === k);
+      const leader = byKey(tab.leader) || nodes.find((n) => !n.parent) || null;
+      return {
+        title: tab.title || tab.teamName || ('Team ' + (i + 1)),
+        folder: tab.cwd || null,
+        leader: nameOf(leader),
+        agents: nodes.map((n) => {
+          const m = list.find((x) => x.id === n.modelId);
+          let role = '';
+          try { const r = roles.readRole(tab.cwd || null, nameOf(n)); if (r.exists) role = r.text.replace(/\s+/g, ' ').trim().slice(0, 160); } catch (e) { /* no role */ }
+          return {
+            name: nameOf(n),
+            model: n.modelId,
+            tool: m ? m.harness : null,
+            reportsTo: nameOf(byKey(n.parent)),
+            signedIn: !!methods[n.modelId],
+            role
+          };
+        })
+      };
+    })
+  };
+}
+
 function teamBrief(kids) {
   const cmd = (id) => SUBAGENT_CMD + ' ' + id;
   return [
@@ -145,7 +176,7 @@ function teamBrief(kids) {
 function startBridge() {
   const token = crypto.randomBytes(24).toString('hex');
   const server = http.createServer((req, res) => {
-    if (req.method !== 'POST' || req.url !== '/run') { res.writeHead(404); res.end(); return; }
+    if (req.method !== 'POST' || (req.url !== '/run' && req.url !== '/agents')) { res.writeHead(404); res.end(); return; }
     let body = '';
     req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
     req.on('end', async () => {
@@ -154,6 +185,7 @@ function startBridge() {
       if (p.token !== token) { res.writeHead(403); res.end('Forbidden.'); return; }
       const list = readJson(modelsFile(), []);
       const state = readJson(file('state.json'), {});
+      if (req.url === '/agents') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(teamDirectory(state, list))); return; }
       // Sub-agents are called by agent name (older callers sent a model id).
       const agentName = String(p.agent || p.modelId || '');
       const found = findAgent(state, agentName);

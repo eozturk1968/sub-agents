@@ -24,18 +24,45 @@ try {
   process.exit(1);
 }
 
-const body = JSON.stringify(listing
-  ? { token: bridge.token, agent: '--list', task: 'list' }
-  : { token: bridge.token, agent, task });
-const req = http.request({
-  host: '127.0.0.1',
-  port: bridge.port,
-  path: '/run',
-  method: 'POST',
-  headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }
-}, (res) => {
-  let tail = '';
-  if (listing) {
+if (listing) { listTeams(); } else { run(); }
+
+// `subagent --list`: every open tab with its agents. Add --json for the raw data.
+function listTeams() {
+  const asJson = rest.includes('--json');
+  const body = JSON.stringify({ token: bridge.token });
+  const req = http.request({ host: '127.0.0.1', port: bridge.port, path: '/agents', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
+    let out = '';
+    res.on('data', (d) => { out += d; });
+    res.on('end', () => {
+      if (res.statusCode === 404) return oldList();  // app from before tabs were listed
+      if (res.statusCode !== 200) { console.error(out.trim() || 'Could not list agents.'); process.exit(1); }
+      const data = JSON.parse(out);
+      if (asJson) { console.log(JSON.stringify(data, null, 2)); process.exit(0); }
+      const lines = [];
+      for (const t of data.tabs) {
+        lines.push('Team "' + t.title + '": ' + t.agents.length + ' agent' + (t.agents.length === 1 ? '' : 's') +
+          (t.leader ? ', leader ' + t.leader : '') + (t.folder ? ', folder ' + t.folder : ''));
+        for (const a of t.agents) {
+          lines.push('  - ' + a.name + '  (' + a.model + (a.tool ? ', ' + a.tool : '') + ')' +
+            (a.reportsTo ? '  reports to ' + a.reportsTo : '  [leader]') + (a.signedIn ? '' : '  [not signed in]') +
+            (a.role ? '\n      role: ' + a.role : ''));
+        }
+        lines.push('');
+      }
+      console.log(lines.join('\n').trim() || '(no agents on the canvas)');
+      process.exit(0);
+    });
+  });
+  req.on('error', (e) => { console.error('Could not reach the Sub-Agents app: ' + e.message); process.exit(1); });
+  req.end(body);
+}
+
+// Older apps: ask for a name that can't exist; the error lists every agent.
+function oldList() {
+  const body = JSON.stringify({ token: bridge.token, agent: '--list', task: 'list' });
+  const req = http.request({ host: '127.0.0.1', port: bridge.port, path: '/run', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
     let out = '';
     res.on('data', (d) => { out += d; });
     res.on('end', () => {
@@ -45,8 +72,21 @@ const req = http.request({
       console.log(names.length ? names.join('\n') : '(no agents on the canvas)');
       process.exit(0);
     });
-    return;
-  }
+  });
+  req.on('error', (e) => { console.error('Could not reach the Sub-Agents app: ' + e.message); process.exit(1); });
+  req.end(body);
+}
+
+function run() {
+const body = JSON.stringify({ token: bridge.token, agent, task });
+const req = http.request({
+  host: '127.0.0.1',
+  port: bridge.port,
+  path: '/run',
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }
+}, (res) => {
+  let tail = '';
   res.on('data', (d) => {
     const t = d.toString();
     (res.statusCode === 200 ? process.stdout : process.stderr).write(t);
@@ -63,3 +103,4 @@ req.on('error', (e) => {
   process.exit(1);
 });
 req.end(body);
+}
