@@ -4,6 +4,8 @@ A desktop app for building teams of AI models. Drag models onto a canvas: the fi
 
 ![Sub-Agents: a Claude Opus leader with nested Claude, Codex and Antigravity sub-agents on the canvas](docs/screenshot.png)
 
+![A team planned with drawings: dashed boxes and labels group the sub-agents by course (ECE 315, 335, 325, 341)](docs/teams-and-drawings.png)
+
 Each model runs in its own company's tool:
 
 | Models | Runs in | Sign-in |
