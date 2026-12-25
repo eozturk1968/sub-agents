@@ -34,7 +34,7 @@ async function hermesTeamListing(tab) {
   const nodes = (tab && tab.id !== ACTIVE ? tab.nodes : S.nodes) || [];
   const leader = tab && tab.id !== ACTIVE ? tab.leader : S.leader;
   const cwd = tab && tab.id !== ACTIVE ? tab.cwd : S.cwd;
-  return api.teamListing(tabTitleOf(tab), cwd, nodes.map((n) => ({ key: n.key, name: n.name, modelId: n.modelId, parent: n.parent })), leader);
+  return api.teamListing(tabTitleOf(tab), cwd, nodes.map((n) => ({ key: n.key, name: n.name, modelId: n.modelId, parent: n.parent, alsoParents: Array.isArray(n.alsoParents) ? n.alsoParents : [] })), leader);
 }
 
 // Builds the prompt for a Hermes leader session. Returns { prompt, session, hash, fresh }.

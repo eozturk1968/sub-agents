@@ -89,10 +89,13 @@ function fitAll() {
     maxX = Math.max(maxX, n.x + w); maxY = Math.max(maxY, n.y + h);
   });
   const pad = 60;
+  // Leave room for the drawing toolbar on the left so it never covers a card.
+  const tb = document.getElementById('dtools');
+  const left = tb && tb.offsetParent ? Math.max(pad, tb.getBoundingClientRect().right - cv.getBoundingClientRect().left + 28) : pad;
   const bw = Math.max(1, maxX - minX);
   const bh = Math.max(1, maxY - minY);
-  const z = Math.min(1.25, Math.max(ZOOM_MIN, Math.min((W - pad * 2) / bw, (H - pad * 2) / bh)));
-  S.view = { x: (W - bw * z) / 2 - minX * z, y: (H - bh * z) / 2 - minY * z, z };
+  const z = Math.min(1.25, Math.max(ZOOM_MIN, Math.min((W - left - pad) / bw, (H - pad * 2) / bh)));
+  S.view = { x: left + (W - left - pad - bw * z) / 2 - minX * z, y: (H - bh * z) / 2 - minY * z, z };
   applyView();
   saveViewSoon();
 }

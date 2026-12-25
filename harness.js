@@ -167,6 +167,12 @@ function check(harness) {
 }
 
 // keys: { anthropic: 'sk-ant-...', ... } — only the providers this run needs.
+// Only known names may be added to a tool's environment.
+function safeExtraEnv(e) {
+  const out = {};
+  if (e && typeof e.SUBAGENT_FROM === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(e.SUBAGENT_FROM)) out.SUBAGENT_FROM = e.SUBAGENT_FROM;
+  return out;
+}
 function buildEnv(keys) {
   const env = { ...process.env };
   for (const h of Object.values(HARNESSES)) {
@@ -199,7 +205,7 @@ function run(opts, keys, onChunk) {
 
     let child;
     try {
-      child = spawnTool(h, args, { cwd: opts.cwd || os.homedir(), env: { ...buildEnv(keys), ...(h.env ? h.env(opts.model, opts) : {}) } });
+      child = spawnTool(h, args, { cwd: opts.cwd || os.homedir(), env: { ...buildEnv(keys), ...(h.env ? h.env(opts.model, opts) : {}), ...safeExtraEnv(opts.extraEnv) } });
     } catch (e) {
       return finish({ ok: false, error: e.message });
     }

@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('api', {
   onSubStart: (cb) => ipcRenderer.on('sub:start', (_e, d) => cb(d)),
   onSubChunk: (cb) => ipcRenderer.on('sub:chunk', (_e, d) => cb(d)),
   onSubEnd: (cb) => ipcRenderer.on('sub:end', (_e, d) => cb(d)),
+  onSubQueued: (cb) => ipcRenderer.on('sub:queued', (_e, d) => cb(d)),
   onChunk: (cb) => ipcRenderer.on('chat:chunk', (_e, d) => cb(d)),
   ptyCreate: (opts) => ipcRenderer.invoke('pty:create', opts),
   ptyWrite: (id, data) => ipcRenderer.send('pty:write', id, data),

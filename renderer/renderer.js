@@ -79,7 +79,7 @@ const installed = {};      // harness -> bool
 const ui = {
   query: '', pending: null, authMode: 'key', keyInput: '', busyLogin: false, loginUrl: null,
   modalError: '', drag: null, runs: {},
-  open: [], bubbles: [], unread: new Set(), drafts: {}, roleEdit: null, editor: null, teamConfirm: null, renaming: null, settings: null, tabClose: null,
+  open: [], bubbles: [], unread: new Set(), drafts: {}, roleEdit: null, editor: null, teamConfirm: null, renaming: null, settings: null, tabClose: null, alsoMenu: null,
   attach: {} // agent name -> [{ name, dataUrl }] waiting to be sent
 };
 
@@ -115,21 +115,58 @@ function uniqueAgentName(base, exceptKey) {
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(base + '-' + i)) return base + '-' + i;
 }
+// Main boss only (used for placing boxes).
 function childrenOf(key) { return S.nodes.filter((n) => n.parent === key); }
-function readyChildren(key) { return childrenOf(key).filter((n) => isReady(n.modelId)); }
+// An agent can also report to extra bosses ("Also reports to"): node.alsoParents = [keys].
+const alsoOf = (n) => (Array.isArray(n.alsoParents) ? n.alsoParents : []);
+// Everyone a boss can call: its own sub-agents plus shared helpers that also report to it.
+function allKids(key) { return S.nodes.filter((n) => n.parent === key || alsoOf(n).includes(key)); }
+function readyChildren(key) { return allKids(key).filter((n) => isReady(n.modelId)); }
+// Everyone below an agent, through main and extra links. A boss can never be one of these (no loops).
 function descendants(key) {
+  const out = new Set();
+  const walk = (k) => allKids(k).forEach((c) => { if (!out.has(c.key)) { out.add(c.key); walk(c.key); } });
+  walk(key);
+  return out;
+}
+// Keep the tree valid: one root (the group leader), every other node has a parent that exists,
+// and extra bosses exist, aren't the main boss, and don't make a loop.
+function fixTree() {
+  if (!nodeByKey(S.leader)) S.leader = S.nodes.length ? S.nodes[0].key : null;
+  S.nodes.forEach((n) => {
+    if (n.key === S.leader) { n.parent = null; delete n.alsoParents; return; }
+    if (!nodeByKey(n.parent) || n.parent === n.key) n.parent = S.leader;
+  });
+  // Main links first (they win), then extra links that would close a loop are dropped one at a time.
+  S.nodes.forEach((n) => {
+    if (n.key === S.leader) return;
+    if (descendantsMain(n.key).has(n.parent)) n.parent = S.leader;
+  });
+  S.nodes.forEach((n) => {
+    if (!Array.isArray(n.alsoParents)) return;
+    const seen = new Set();
+    n.alsoParents = n.alsoParents.filter((k) => {
+      if (k === n.key || k === n.parent || seen.has(k) || !nodeByKey(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    for (let i = n.alsoParents.length - 1; i >= 0; i--) {
+      if (descendants(n.key).has(n.alsoParents[i])) n.alsoParents.splice(i, 1);
+    }
+    if (!n.alsoParents.length) delete n.alsoParents;
+  });
+}
+function descendantsMain(key) {
   const out = new Set();
   const walk = (k) => childrenOf(k).forEach((c) => { if (!out.has(c.key)) { out.add(c.key); walk(c.key); } });
   walk(key);
   return out;
 }
-// Keep the tree valid: one root (the group leader), every other node has a parent that exists.
-function fixTree() {
-  if (!nodeByKey(S.leader)) S.leader = S.nodes.length ? S.nodes[0].key : null;
-  S.nodes.forEach((n) => {
-    if (n.key === S.leader) { n.parent = null; return; }
-    if (!nodeByKey(n.parent) || descendants(n.key).has(n.parent)) n.parent = S.leader;
-  });
+// Bosses an agent may add under "Also reports to".
+function alsoCandidates(n) {
+  if (n.key === S.leader) return [];
+  const below = descendants(n.key);
+  return S.nodes.filter((o) => o.key !== n.key && o.key !== n.parent && !alsoOf(n).includes(o.key) && !below.has(o.key));
 }
 function cliFor(name) { return SCRIPT + ' ' + name; }
 function save() { api.saveState(serializeState()); renderTabs(); }
@@ -219,7 +256,7 @@ function renderNodes() {
       '<span class="meta mono">' + esc(m.id) + '</span>' +
       '<span class="meta">' + h.name + ' · ' + (ready ? methodLabel(n.modelId) : 'Not connected') + '</span>' +
       (lc ? '<span class="meta ' + (lc.ok ? 'ok' : 'bad') + '">Last task from ' + esc(lc.from) + ': ' + lc.time + (lc.ok ? ', finished' : ', failed') + '</span>' : '') +
-      '</div></div>' + hermesModel + hermesCardHtml(n, m, leaderInfo(n.name), esc) + reports + shared + '</div>';
+      '</div></div>' + hermesModel + hermesCardHtml(n, m, leaderInfo(n.name), esc) + reports + alsoRow(n, lead) + shared + '</div>';
   }).join('');
   $('#empty').hidden = S.nodes.length > 0 || (Array.isArray(S.drawings) && S.drawings.length > 0);
   renderTabs();
@@ -227,23 +264,108 @@ function renderNodes() {
   renderToolbar();
 }
 
+function alsoRow(n, lead) {
+  if (lead) return '';
+  const chips = alsoOf(n).map((k) => nodeByKey(k)).filter(Boolean).map((b) =>
+    '<span class="also-chip mono">' + esc(b.name) +
+    '<button type="button" data-act="also-del" data-k="' + b.key + '" aria-label="Stop reporting to ' + esc(b.name) + '" title="Remove">×</button></span>').join('');
+  const cands = alsoCandidates(n);
+  const menu = ui.alsoMenu === n.key
+    ? '<div class="also-menu" role="menu">' + (cands.length
+      ? cands.map((o) => '<button type="button" role="menuitem" data-act="also-pick" data-k="' + o.key + '">' + esc(o.name) + (o.key === S.leader ? ' (leader)' : '') + '</button>').join('')
+      : '<span class="also-none">No other agent can be added without making a loop.</span>') + '</div>'
+    : '';
+  return '<div class="also"><span>Also reports to</span><div class="also-chips">' + chips +
+    '<span class="also-wrap"><button type="button" class="also-add" data-act="also-add" aria-haspopup="menu" aria-expanded="' + (ui.alsoMenu === n.key) + '">+ add</button>' + menu + '</span>' +
+    '</div></div>';
+}
+
+// ---------- Wires ----------
+// Each boss has one stem down to its own bus just below its card, then a rounded elbow into the
+// top of each sub-agent, ending in an arrowhead. Children that are above or beside their boss, or
+// whose drop would cut through another card, get a side route instead. Extra bosses ("Also
+// reports to") get a dashed pink wire that comes into the agent's side along the gap next to it.
+const WIRE_R = 10;
+let wireFrame = 0;
+function scheduleWires() {
+  if (wireFrame) return;
+  wireFrame = requestAnimationFrame(() => { wireFrame = 0; renderWires(); });
+}
+function roundedPath(pts, r) {
+  // pts: [[x,y],...] with only horizontal/vertical segments; corners get a radius of up to r.
+  const p = pts.filter((q, i) => i === 0 || q[0] !== pts[i - 1][0] || q[1] !== pts[i - 1][1]);
+  if (p.length < 2) return '';
+  let d = 'M' + p[0][0] + ' ' + p[0][1];
+  for (let i = 1; i < p.length - 1; i++) {
+    const [ax, ay] = p[i - 1], [bx, by] = p[i], [cx, cy] = p[i + 1];
+    const l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by);
+    const rr = Math.max(0, Math.min(r, l1 / 2, l2 / 2));
+    const sx = bx - ((bx - ax) / (l1 || 1)) * rr, sy = by - ((by - ay) / (l1 || 1)) * rr;
+    const ex = bx + ((cx - bx) / (l2 || 1)) * rr, ey = by + ((cy - by) / (l2 || 1)) * rr;
+    d += ' L' + sx + ' ' + sy + ' Q' + bx + ' ' + by + ' ' + ex + ' ' + ey;
+  }
+  const last = p[p.length - 1];
+  return d + ' L' + last[0] + ' ' + last[1];
+}
 function renderWires() {
   const svg = $('#wires');
-  const el = (k) => document.querySelector('.node[data-key="' + k + '"]');
-  svg.innerHTML = S.nodes.filter((n) => n.key !== S.leader && nodeByKey(n.parent)).map((n) => {
-    const p = nodeByKey(n.parent);
-    const pe = el(p.key);
-    const ce = el(n.key);
-    if (!pe || !ce) return '';
-    const px = p.x + pe.offsetWidth / 2;
-    const pb = p.y + pe.offsetHeight;
-    const cx = n.x + ce.offsetWidth / 2;
-    const ct = n.y;
-    const my = Math.round((pb + ct) / 2);
-    const c = isReady(n.modelId) ? '#2563EB' : '#B8C0CC';
-    return '<path d="M' + px + ' ' + pb + ' V' + my + ' H' + cx + ' V' + ct + '" fill="none" stroke="' + c + '" stroke-width="2"/>' +
-      '<circle cx="' + cx + '" cy="' + ct + '" r="3.5" fill="' + c + '"/>';
-  }).join('');
+  if (!svg) return;
+  const boxes = new Map();
+  S.nodes.forEach((n) => {
+    const e = document.querySelector('.node[data-key="' + n.key + '"]');
+    if (e) boxes.set(n.key, { x: n.x, y: n.y, w: e.offsetWidth, h: e.offsetHeight });
+  });
+  const BLUE = '#2563EB', GRAY = '#B8C0CC', PINK = '#DB2777';
+  const marker = (id, c) => '<marker id="' + id + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="' + c + '"/></marker>';
+  let out = '<defs>' + marker('wa-b', BLUE) + marker('wa-g', GRAY) + marker('wa-p', PINK) + '</defs>';
+  // Does a vertical or horizontal segment pass through any card other than the ones it connects?
+  const hits = (x1, y1, x2, y2, skip) => {
+    const lx = Math.min(x1, x2), hx = Math.max(x1, x2), ly = Math.min(y1, y2), hy = Math.max(y1, y2);
+    for (const [k, b] of boxes) {
+      if (skip.includes(k)) continue;
+      if (hx > b.x + 2 && lx < b.x + b.w - 2 && hy > b.y + 2 && ly < b.y + b.h - 2) return true;
+    }
+    return false;
+  };
+  // Side route: from the boss's stem, along the gap beside the child, into the child's side.
+  const sideRoute = (P, C, sx, busY, skip) => {
+    const fromLeft = sx < C.x + C.w / 2;
+    let lane = fromLeft ? C.x - 28 : C.x + C.w + 28;
+    // Move the lane further out if it would run through a card.
+    for (let i = 0; i < 6 && hits(lane, Math.min(busY, C.y + 44), lane, Math.max(busY, C.y + 44), skip); i++) lane += fromLeft ? -36 : 36;
+    const ey = C.y + 44, ex = fromLeft ? C.x - 2 : C.x + C.w + 2;
+    return [[sx, P.y + P.h], [sx, busY], [lane, busY], [lane, ey], [ex, ey]];
+  };
+  S.nodes.forEach((n) => {
+    if (n.key === S.leader) return;
+    const P = boxes.get(n.parent), C = boxes.get(n.key);
+    if (!P || !C) return;
+    const ready = isReady(n.modelId);
+    const color = ready ? BLUE : GRAY, mk = ready ? 'wa-b' : 'wa-g';
+    const px = P.x + P.w / 2, pb = P.y + P.h, cx = C.x + C.w / 2;
+    const skip = [n.parent, n.key];
+    let pts;
+    if (C.y >= pb + 36) {
+      const busY = Math.min(pb + 28, C.y - 18);
+      pts = [[px, pb], [px, busY], [cx, busY], [cx, C.y - 2]];
+      if (hits(cx, busY, cx, C.y - 2, skip) || hits(px, busY, cx, busY, skip)) pts = sideRoute(P, C, px, busY, skip);
+    } else {
+      // Child above or level with its boss: go down a little, then around to the child's side.
+      pts = sideRoute(P, C, px, pb + 24, skip);
+    }
+    out += '<path d="' + roundedPath(pts, WIRE_R) + '" fill="none" stroke="' + color + '" stroke-width="2" marker-end="url(#' + mk + ')"/>';
+  });
+  S.nodes.forEach((n) => {
+    alsoOf(n).forEach((k) => {
+      const P = boxes.get(k), C = boxes.get(n.key);
+      if (!P || !C) return;
+      const sx = P.x + P.w / 2 + 16, pb = P.y + P.h;
+      const busY = C.y >= pb + 60 ? Math.min(pb + 52, C.y - 30) : pb + 24;
+      const pts = sideRoute(P, C, sx, busY, [k, n.key]);
+      out += '<path d="' + roundedPath(pts, WIRE_R) + '" fill="none" stroke="' + PINK + '" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#wa-p)"/>';
+    });
+  });
+  svg.innerHTML = out;
 }
 
 // Put a box under its boss, next to its siblings.
@@ -472,7 +594,8 @@ async function send(id) {
     leaderTools: canRun && m.harness === 'claude' ? [...LEADER_BASE, ...(S.claudeLeaderTools || [])] : null,
     fullAccess: !!(canRun && m.harness !== 'claude'),
     hermesYolo: !!S.hermesYolo,
-    hermesSession: hs ? hs.session : null
+    hermesSession: hs ? hs.session : null,
+    extraEnv: { SUBAGENT_FROM: id }
   };
   let r = await api.send(sendOpts);
   let hermesNote = null;
@@ -537,6 +660,10 @@ api.onSubStart(({ callId, agent, task, from }) => {
   renderNodes();
   if (isOpen(agent)) renderChat(agent); else notify(agent);
   renderBubbles();
+});
+// A shared helper was busy: the caller's call waits its turn. Show it in the caller's live view.
+api.onSubQueued(({ agent, from }) => {
+  if (from && agentNode(from)) liveChunk(from, '\n[queued: ' + agent + ' is busy with another task, waiting]\n');
 });
 api.onSubChunk(({ callId, text }) => {
   const c = subCalls[callId];
@@ -699,6 +826,13 @@ function bind() {
   });
 
   const nodesEl = $('#nodes');
+  // Close the "Also reports to" menu on a click elsewhere or Escape.
+  document.addEventListener('pointerdown', (e) => {
+    if (ui.alsoMenu != null && !e.target.closest('.also-wrap')) { ui.alsoMenu = null; renderNodes(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ui.alsoMenu != null) { ui.alsoMenu = null; renderNodes(); }
+  });
   nodesEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button, select, label, input, form')) return;
     const el = e.target.closest('.node');
@@ -715,7 +849,7 @@ function bind() {
     d.n.y = Math.round(d.oy + (e.clientY - d.sy) / view().z);
     d.el.style.left = d.n.x + 'px';
     d.el.style.top = d.n.y + 'px';
-    renderWires();
+    scheduleWires();
   });
   const endDrag = () => {
     if (!ui.drag) return;
@@ -734,6 +868,21 @@ function bind() {
     const n = S.nodes.find((o) => o.key === key);
     if (!n) return;
     if (b.dataset.act === 'role') { openRoleEditor(n.name); return; }
+    if (b.dataset.act === 'also-add') { ui.alsoMenu = ui.alsoMenu === key ? null : key; renderNodes(); return; }
+    if (b.dataset.act === 'also-pick' || b.dataset.act === 'also-del') {
+      const k = Number(b.dataset.k);
+      if (b.dataset.act === 'also-pick') {
+        if (alsoCandidates(n).some((o) => o.key === k)) n.alsoParents = [...alsoOf(n), k];
+      } else {
+        n.alsoParents = alsoOf(n).filter((x) => x !== k);
+      }
+      ui.alsoMenu = null;
+      fixTree();
+      save();
+      renderNodes();
+      renderAllChats();
+      return;
+    }
     if (b.dataset.act === 'term') { openLiveTab(n.name); return; }
     if (b.dataset.act === 'hopen' || b.dataset.act === 'hcopy') { hermesCardAction(b.dataset.act, n, b); return; }
     if (b.dataset.act === 'chat') {

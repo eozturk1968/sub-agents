@@ -122,7 +122,8 @@ function teamFor(state, tab, list, agentName) {
   const node = nodes.find((n) => (n.name || n.modelId) === agentName);
   if (!node) return { kids: [], parent: null };
   return {
-    kids: nodes.filter((n) => n.parent === node.key && ready(n.modelId)),
+    // Its own sub-agents plus shared helpers that also report to it.
+    kids: nodes.filter((n) => (n.parent === node.key || (Array.isArray(n.alsoParents) && n.alsoParents.includes(node.key))) && ready(n.modelId)),
     parent: nodes.find((n) => n.key === node.parent) || null
   };
 }
@@ -149,6 +150,7 @@ function teamDirectory(state, list) {
             model: n.modelId,
             tool: m ? m.harness : null,
             reportsTo: nameOf(byKey(n.parent)),
+            alsoReportsTo: (Array.isArray(n.alsoParents) ? n.alsoParents : []).map((k) => nameOf(byKey(k))).filter(Boolean),
             signedIn: !!methods[n.modelId],
             role
           };
@@ -169,6 +171,22 @@ function teamBrief(kids) {
     kids.map((k) => '- ' + (k.name || k.modelId) + ' (' + k.modelId + '): ' + cmd(k.name || k.modelId) + ' "TASK"').join('\n'),
     'Split the work, use sub-agents where they help, then give one final answer.'
   ].join('\n');
+}
+
+// Per-agent queue for bridge calls: agentTurn waits until the agent is free (calling onWait first if it
+// has to wait); agentDone lets the next call in.
+const agentQueues = new Map();
+function agentTurn(name, onWait) {
+  const q = agentQueues.get(name);
+  if (!q) { agentQueues.set(name, []); return Promise.resolve(); }
+  if (onWait) { try { onWait(); } catch (e) { /* caller gone */ } }
+  return new Promise((resolve) => q.push(resolve));
+}
+function agentDone(name) {
+  const q = agentQueues.get(name);
+  if (!q) return;
+  const next = q.shift();
+  if (next) next(); else agentQueues.delete(name);
 }
 
 // Local bridge: the leader runs bin/subagent.js, which asks this app to run the
@@ -211,14 +229,25 @@ function startBridge() {
 
       const callId = crypto.randomUUID();
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-      send('sub:start', { callId, agent: name, task, from: team.parent ? (team.parent.name || team.parent.modelId) : 'leader' });
+      // Who called: the calling agent's name (set in its environment), else its main boss.
+      const caller = typeof p.from === 'string' && allAgentNames(state).includes(p.from) ? p.from
+        : team.parent ? (team.parent.name || team.parent.modelId) : 'leader';
+      // One task at a time per agent: a shared helper called by two bosses runs the second call after the first.
+      await agentTurn(name, () => {
+        const note = '[queued: ' + name + ' is busy with another task, waiting]\n';
+        res.write(note);
+        send('sub:queued', { callId, agent: name, from: caller });
+      });
+      try {
+      send('sub:start', { callId, agent: name, task, from: caller });
       const r = await harness.run(
         {
           // Hermes cards can name their own model (node.model); everything else uses models.json.
           runId: callId, harness: m.harness, model: (m.harness === 'hermes' && node.model) || m.model, prompt, cwd,
           leaderTools: canRun && m.harness === 'claude' ? claudeLeaderTools(state) : null,
           fullAccess: canRun && m.harness !== 'claude',
-          hermesYolo: !!state.hermesYolo
+          hermesYolo: !!state.hermesYolo,
+          extraEnv: { SUBAGENT_FROM: name }
         },
         keys,
         (t) => { res.write(t); send('sub:chunk', { callId, agent: name, text: t }); }
@@ -230,6 +259,7 @@ function startBridge() {
       const still = allAgentNames(readJson(file('state.json'), {})).includes(name);
       if (r.ok && still) { try { remembered = roles.remember(cwd, name, r.text); } catch (e) { /* folder not writable */ } }
       send('sub:end', { callId, agent: name, ok: r.ok, text: r.text, error: r.error, remembered });
+      } finally { agentDone(name); }
     });
   });
   server.listen(0, '127.0.0.1', () => {
@@ -459,6 +489,7 @@ ipcMain.handle('team:listing', (_e, title, cwd, nodes, leaderKey) => {
     try { const r = roles.readRole(cwd || null, nm(n)); if (r.exists) role = r.text.replace(/\s+/g, ' ').trim().slice(0, 200); } catch (e) { /* none */ }
     lines.push('- ' + nm(n) + ' (' + n.modelId + (m ? ', ' + m.harness : '') + ')' +
       (n.key === leaderKey ? ' [leader]' : byKey(n.parent) ? ' reports to ' + nm(byKey(n.parent)) : '') +
+      ((Array.isArray(n.alsoParents) ? n.alsoParents : []).map((k) => nm(byKey(k))).filter(Boolean).map((x, i) => (i ? ', ' : ', also ') + x).join('')) +
       (role ? '\n    role: ' + role : ''));
   }
   return lines.join('\n');

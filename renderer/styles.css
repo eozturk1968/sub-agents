@@ -560,3 +560,19 @@ p { margin: 0; }
 /* Hermes leader session line on the card */
 .hsess { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, #e7eaee); }
 .hsess .meta { flex: 1 1 auto; min-width: 0; }
+
+/* "Also reports to": extra bosses */
+.also { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #4B5563; }
+.also > span { padding-top: 4px; white-space: nowrap; }
+.also-chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
+.also-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 8px; border-radius: 999px; background: #FCE7F3; color: #9D174D; font-size: 11px; border: 1px dashed #DB2777; }
+.also-chip button { border: 0; background: none; color: #9D174D; font-size: 13px; line-height: 1; cursor: pointer; padding: 0 4px; border-radius: 999px; }
+.also-chip button:hover { background: #FBCFE8; }
+.also-wrap { position: relative; }
+.also-add { border: 1px dashed #D1D5DB; background: #FFFFFF; color: #6B7280; border-radius: 999px; font-size: 11px; padding: 3px 8px; cursor: pointer; }
+.also-add:hover { border-color: #DB2777; color: #9D174D; }
+.also-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; max-height: 220px; overflow: auto; display: flex; flex-direction: column; padding: 4px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; box-shadow: 0 10px 24px rgba(17,24,39,0.14); }
+.also-menu button { text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; font-size: 12px; font-family: var(--mono, ui-monospace, monospace); cursor: pointer; color: #111827; }
+.also-menu button:hover, .also-menu button:focus-visible { background: #FCE7F3; }
+.also-none { padding: 6px 8px; font-size: 12px; color: #6B7280; max-width: 220px; }
+.node:has(.also-menu) { z-index: 20; }

@@ -45,7 +45,7 @@ function listTeams() {
           (t.leader ? ', leader ' + t.leader : '') + (t.folder ? ', folder ' + t.folder : ''));
         for (const a of t.agents) {
           lines.push('  - ' + a.name + '  (' + a.model + (a.tool ? ', ' + a.tool : '') + ')' +
-            (a.reportsTo ? '  reports to ' + a.reportsTo : '  [leader]') + (a.signedIn ? '' : '  [not signed in]') +
+            (a.reportsTo ? '  reports to ' + a.reportsTo : '  [leader]') + (a.alsoReportsTo && a.alsoReportsTo.length ? ', also ' + a.alsoReportsTo.join(', ') : '') + (a.signedIn ? '' : '  [not signed in]') +
             (a.role ? '\n      role: ' + a.role : ''));
         }
         lines.push('');
@@ -78,7 +78,7 @@ function oldList() {
 }
 
 function run() {
-const body = JSON.stringify({ token: bridge.token, agent, task });
+const body = JSON.stringify({ token: bridge.token, agent, task, from: process.env.SUBAGENT_FROM || undefined });
 const req = http.request({
   host: '127.0.0.1',
   port: bridge.port,

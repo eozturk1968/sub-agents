@@ -10,7 +10,8 @@ function teamLayout() {
     leader: S.leader,
     allowLeaderRun: !!S.allowLeaderRun,
     nodes: S.nodes.map((n) => ({
-      key: n.key, modelId: n.modelId, name: n.name, x: Math.round(n.x), y: Math.round(n.y), parent: n.parent == null ? null : n.parent
+      key: n.key, modelId: n.modelId, name: n.name, x: Math.round(n.x), y: Math.round(n.y), parent: n.parent == null ? null : n.parent,
+      ...(alsoOf(n).length ? { alsoParents: alsoOf(n).slice() } : {})
     })),
     drawings: sanitizeDrawings(S.drawings)
   };
@@ -19,7 +20,8 @@ function teamLayout() {
 // (allowLeaderRun is an app-wide setting now, so it doesn't count.)
 function layoutKeyOf(t) {
   return JSON.stringify({ leader: t.leader, nodes: (t.nodes || []).map((n) => ({
-    key: n.key, modelId: n.modelId, name: n.name, x: Math.round(n.x), y: Math.round(n.y), parent: n.parent == null ? null : n.parent
+    key: n.key, modelId: n.modelId, name: n.name, x: Math.round(n.x), y: Math.round(n.y), parent: n.parent == null ? null : n.parent,
+    also: Array.isArray(n.alsoParents) ? n.alsoParents : []
   })), drawings: t.drawings || [] });
 }
 function savedKeyOf(t) {
@@ -88,7 +90,9 @@ async function loadTeam(team) {
     if (name !== cleanAgentName(want)) renamed.push(want + ' → ' + name);
     S.nodes.push({
       key: Number(n.key), modelId: n.modelId, name,
-      x: Number(n.x) || 0, y: Number(n.y) || 0, parent: n.parent == null ? null : Number(n.parent)
+      x: Number(n.x) || 0, y: Number(n.y) || 0, parent: n.parent == null ? null : Number(n.parent),
+      // Older team files have no extra bosses.
+      ...(Array.isArray(n.alsoParents) && n.alsoParents.length ? { alsoParents: n.alsoParents.map(Number).filter(Number.isFinite) } : {})
     });
   });
   // New agents start with an empty chat, even if an old saved chat used the same name.
