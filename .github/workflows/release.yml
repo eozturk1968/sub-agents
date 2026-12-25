@@ -1,23 +1,20 @@
 name: Release
 
-# Push a tag like v0.1.0 and GitHub builds the Mac .dmg and the Windows .exe,
-# then publishes them on the Releases page.
-# Or: Actions tab > Release > Run workflow, and type the version.
+# Actions tab > Release > Run workflow. GitHub builds the Mac .dmg files and the Windows .exe,
+# and publishes ONE release only after BOTH builds succeed. The release is named after the
+# version in package.json (e.g. v0.8.0) unless you type a different one.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version tag to publish (e.g. v0.2.0)'
-        required: true
-        default: 'v0.2.0'
+        description: 'Leave empty to use the version in package.json'
+        required: false
+        default: ''
 
 permissions:
   contents: write
-
-env:
-  TAG: ${{ inputs.version || github.ref_name }}
 
 jobs:
   build:
@@ -73,20 +70,54 @@ jobs:
             codesign --verify --deep --strict --verbose=2 "$app"
             codesign -dv "$app" 2>&1 | grep -E "Signature=adhoc|Authority="
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  # Runs only when the Mac AND Windows builds both succeeded.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the version
+        id: ver
+        shell: bash
+        run: |
+          set -e
+          V="${{ inputs.version }}"
+          if [ -z "$V" ] && [ "${{ github.ref_type }}" = "tag" ]; then V="${{ github.ref_name }}"; fi
+          if [ -z "$V" ]; then V="v$(node -p "require('./package.json').version")"; fi
+          case "$V" in v*) ;; *) V="v$V";; esac
+          echo "tag=$V" >> "$GITHUB_OUTPUT"
+          echo "Publishing $V"
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Check both platforms are here
+        shell: bash
+        run: |
+          set -e
+          ls -la installers
+          ls installers/*arm64.dmg
+          ls installers/*.exe
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.TAG }}
+          tag_name: ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Sub-Agents ${{ env.TAG }}
-          files: ${{ matrix.files }}
+          name: Sub-Agents ${{ steps.ver.outputs.tag }}
+          files: installers/*
           body: |
-            **Mac (Apple Silicon M1–M4):** download the `.dmg` ending in `arm64`
+            **Mac (Apple Silicon M1–M5):** download the `.dmg` ending in `arm64`
             **Mac (Intel):** download the `.dmg` without `arm64`
             **Windows:** download `Sub-Agents.Setup….exe`
 
             These builds are not signed with an Apple or Windows certificate yet. On first launch:
-            - Mac: drag Sub-Agents into Applications, right-click it, choose Open, then Open again (or System Settings > Privacy & Security > Open Anyway).
-              If macOS says the app "is damaged", open Terminal and run: `xattr -cr /Applications/Sub-Agents.app`, then open it again.
+            - Mac: drag Sub-Agents into Applications, open it once, then go to System Settings > Privacy & Security and click Open Anyway.
+              If there's no Open Anyway button (or macOS says the app "is damaged"), open Terminal and run: `xattr -cr /Applications/Sub-Agents.app`, then open it again.
             - Windows: if SmartScreen appears, click More info, then Run anyway.
 
-            You also need at least one AI tool installed and signed in (Claude Code, Codex or Antigravity). See the README.
+            You also need at least one AI tool installed and signed in (Claude Code, Codex, Antigravity or Hermes). See the README.
